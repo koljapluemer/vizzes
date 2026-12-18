@@ -1,17 +1,19 @@
 import { viz } from 'viz';
-import { R, TOP, alongRay, ambient, density, radiance, sunlight, tone } from '../../lib/sky/index.mjs';
+import { R, TOP, ambient, density, radiance, sunlight, tone } from '../../lib/sky/index.mjs';
 
 // Two separate pictures of one evening, each in its own box. Above: the sky opposite the sunset, as the
-// model in lib/sky paints it. Below: the same air from the side, heights
-// stretched, coloured by the sunlight that still reaches it.
+// model in lib/sky paints it. Below: the whole sun and the whole Earth from the side, sizes and
+// distance not to scale, the air coloured by the sunlight that still reaches it.
 const canvas = /** @type {HTMLCanvasElement} */ (document.querySelector('#scene'));
 const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
 const small = document.createElement('canvas');
 const smallCtx = /** @type {CanvasRenderingContext2D} */ (small.getContext('2d'));
 
 const WIDE = 50, HIGH = 32;        // the sky panel: ± degrees across, degrees up
-const WEST = -1000, EAST = 800;    // the side view, km from you
-const LOW = -84, UP = 84;          // and km above your horizon plane
+const SKY_SHARE = 0.42;            // of the height, for the sky panel
+// The side view measures in Earth radii from the Earth's centre, x away from
+// the sun. Its air is drawn STRETCH times too thick, so that it shows.
+const AIR = 0.6, STRETCH = AIR * R / TOP;
 const SPACE = [9, 12, 24], GROUND = [26, 30, 27];
 // Shadowed air is lit only by the rest of the sky; the side view shows that as a fixed dim blue.
 const SKYLIGHT = [0.02, 0.035, 0.09];
@@ -26,12 +28,26 @@ function raster(/** @type {number} */ x, /** @type {number} */ y, /** @type {num
   const img = smallCtx.createImageData(cols, rows);
   for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
     const c = paint((i + 0.5) / cols, (j + 0.5) / rows), o = 4 * (j * cols + i);
-    img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; img.data[o + 3] = 255;
+    img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2]; img.data[o + 3] = c[3] ?? 255;
   }
   smallCtx.putImageData(img, 0, 0);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(small, x, y, bw, bh);
+}
+
+/**
+ * The sunlight at a point of the side view. The point stands for the real one
+ * at the same height in the air whose sunray passes the ground at the same
+ * height, both divided by STRETCH; so rays and the shadow's edge stay straight.
+ * @param {number} x @param {number} z @param {number[]} out @returns {number} the real height, km
+ */
+function lightAt(x, z, out) {
+  const height = Math.max(0, Math.hypot(x, z) - 1) * R / STRETCH, h = Math.min(TOP, height);
+  const graze = (Math.abs(z) - 1) * R / STRETCH;
+  const along = Math.sqrt(Math.max(0, (R + h) ** 2 - (R + graze) ** 2));
+  sunlight(h, -Math.sign(x) * along / (R + h), out);
+  return height;
 }
 
 /** A standing figure with its feet at (x, y), `tall` px high. @param {number} x @param {number} y @param {number} tall */
@@ -65,7 +81,7 @@ function label(text, x, y, align = 'left', title = false) {
 function draw() {
   if (!w || !h) return;
   const below = Number(viz.values.sun), look = Number(viz.values.look);
-  const gap = Math.max(8, Math.min(14, h / 30)), corner = 6, skyH = Math.round((h - gap) * 0.46), sideY = skyH + gap, sideH = h - sideY;
+  const gap = Math.max(8, Math.min(14, h / 30)), corner = 6, skyH = Math.round((h - gap) * SKY_SHARE), sideY = skyH + gap, sideH = h - sideY;
   ctx.clearRect(0, 0, w, h);
 
   // The sky opposite the sunset. The eye adapts to the brightest part of it.
@@ -108,84 +124,90 @@ function draw() {
   label('what you see', 8, 12, 'left', true);
   ctx.restore();
 
-  // The side view. Straight lines stay straight when heights are stretched.
-  const sx = w / (EAST - WEST), sy = sideH / (UP - LOW);
-  const px = (/** @type {number} */ x) => (x - WEST) * sx, py = (/** @type {number} */ z) => sideY + (UP - z) * sy;
-  const d = below * rad, sunX = -Math.cos(d), sunZ = -Math.sin(d);
+  // The side view: the sun on the left, the Earth on the right. The sun is drawn
+  // wide enough for every ray that meets the air to leave from its disc.
+  const unit = Math.min(sideH * 0.48, w / 5.1) / (1 + AIR); // px per Earth radius
+  const sunR = 1.47 * unit, midY = sideY + sideH / 2;
+  const spare = Math.max(0, w - 5.1 * (1 + AIR) * unit);
+  const sunPx = sunR + 0.12 * unit + spare * 0.2, earthPx = w - (1.7 * (1 + AIR)) * unit - spare * 0.3;
+  const px = (/** @type {number} */ x) => earthPx + x * unit, py = (/** @type {number} */ z) => midY - z * unit;
   ctx.save();
   ctx.beginPath(); ctx.roundRect(0, sideY, w, sideH, corner); ctx.clip();
-  raster(0, sideY, w, sideH, Math.max(60, Math.round(w / 3)), Math.max(30, Math.round(sideH / 3)), (u, v) => {
-    const x = WEST + u * (EAST - WEST), z = UP - v * (UP - LOW), r = Math.hypot(x, R + z), height = Math.max(0, r - R);
-    if (height > TOP) return SPACE;
-    sunlight(height, (x * sunX + (R + z) * sunZ) / r, out);
+  ctx.fillStyle = css(SPACE);
+  ctx.fillRect(0, sideY, w, sideH);
+
+  const glow = ctx.createRadialGradient(sunPx, midY, sunR * 0.9, sunPx, midY, sunR * 1.5);
+  glow.addColorStop(0, 'rgba(255, 214, 110, 0.5)');
+  glow.addColorStop(1, 'rgba(255, 214, 110, 0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath(); ctx.arc(sunPx, midY, sunR * 1.5, 0, 2 * Math.PI); ctx.fill();
+  const disc = ctx.createRadialGradient(sunPx, midY, 0, sunPx, midY, sunR);
+  disc.addColorStop(0, '#fff6cf');
+  disc.addColorStop(0.75, '#ffe493');
+  disc.addColorStop(1, '#ffcb5c');
+  ctx.fillStyle = disc;
+  ctx.beginPath(); ctx.arc(sunPx, midY, sunR, 0, 2 * Math.PI); ctx.fill();
+
+  const box = 1 + AIR, grid = Math.max(80, Math.round(box * unit));
+  raster(px(-box), py(box), 2 * box * unit, 2 * box * unit, grid, grid, (u, v) => {
+    const height = lightAt((2 * u - 1) * box, (1 - 2 * v) * box, out);
     // Thinner air scatters less, so it fades into space.
-    const thin = 0.8 * density(height) ** 0.12 * Math.min(1, (TOP - height) / 30);
-    return tone(out.map((v, c) => v + SKYLIGHT[c]), 1).map((v, c) => SPACE[c] + (v - SPACE[c]) * thin);
+    const thin = height > TOP ? 0 : 0.85 * density(height) ** 0.12 * Math.min(1, (TOP - height) / 30);
+    return [...tone(out.map((v, c) => v + SKYLIGHT[c]), 1), 255 * thin];
   });
 
-  // The sun, far off to the left in the direction you would have to look to
-  // see it: once it has set, the Earth's bulge is in the way.
-  const sunR = Math.max(9, Math.min(22, sideH / 12)), sunAt = WEST + sunR * 1.5 / sx, sunPx = px(sunAt), sunPy = py(sunAt * Math.tan(d));
-  const glow = ctx.createRadialGradient(sunPx, sunPy, sunR * 0.6, sunPx, sunPy, sunR * 3.2);
-  glow.addColorStop(0, 'rgba(255, 236, 150, 0.75)');
-  glow.addColorStop(1, 'rgba(255, 236, 150, 0)');
-  ctx.fillStyle = glow;
-  ctx.beginPath(); ctx.arc(sunPx, sunPy, sunR * 3.2, 0, 2 * Math.PI); ctx.fill();
-  ctx.fillStyle = '#fff3b8';
-  ctx.beginPath(); ctx.arc(sunPx, sunPy, sunR, 0, 2 * Math.PI); ctx.fill();
+  // The ground, drawn sharp over the coarse air: day towards the sun, night away from it.
+  const ground = ctx.createLinearGradient(px(-1), 0, px(0.1), 0);
+  ground.addColorStop(0, '#5d8a72');
+  ground.addColorStop(1, css(GROUND));
+  ctx.fillStyle = ground;
+  ctx.beginPath(); ctx.arc(px(0), py(0), unit, 0, 2 * Math.PI); ctx.fill();
 
-  // The ground, drawn sharp over the coarse picture.
-  ctx.fillStyle = css(GROUND);
-  ctx.beginPath(); ctx.moveTo(0, h);
-  for (let x = WEST; x <= EAST; x += 20) ctx.lineTo(px(x), py(Math.sqrt(R * R - x * x) - R));
-  ctx.lineTo(w, h); ctx.fill();
-
-  // Its light: parallel rays, each named by the lowest height it passes the
-  // ground at (below zero: it hits the ground). A ray dims and reddens as it
-  // crosses air, and the last ones to clear the bulge edge the shadow.
-  const cosD = Math.cos(d), sinD = Math.sin(d);
+  // Parallel rays from the sun's disc. Those that meet the ground end there;
+  // the others dim and redden as they cross the air, and the last ones to
+  // clear the ground edge the shadow.
   ctx.lineCap = 'butt';
-  ctx.lineWidth = Math.max(1.5, Math.min(2.5, sideH / 110));
-  for (const graze of [-60, -40, -20, 4, 12, 24, 40, 60, 84, 112, 144, 180]) {
-    // `along` is km along the ray past its lowest point.
-    const at = (/** @type {number} */ along) => [px(along * cosD - (R + graze) * sinD), py((R + graze) * cosD + along * sinD - R)];
-    const start = (WEST + (R + graze) * sinD) / cosD;
-    const end = Math.min((EAST + (R + graze) * sinD) / cosD, graze < 0 ? -Math.sqrt(R * R - (R + graze) ** 2) : Infinity);
-    if (end <= start) continue;
-    const [x0, y0] = at(start), [x1, y1] = at(end), shade = ctx.createLinearGradient(x0, y0, x1, y1);
-    const ink = (/** @type {number} */ along) => {
-      alongRay(graze, along, out);
+  ctx.lineWidth = Math.max(1, Math.min(2, sideH / 200));
+  const past = [5, 14, 26, 40].map(km => 1 + km * STRETCH / R);
+  for (const z of [0, 0.3, 0.6, 0.86, ...past].flatMap(z => z ? [z, -z] : [z])) {
+    const from = (sunPx - earthPx + Math.sqrt(sunR ** 2 - (z * unit) ** 2)) / unit;
+    const hits = Math.abs(z) < 1, to = hits ? -Math.sqrt(1 - z * z) : (w - earthPx) / unit;
+    const ink = (/** @type {number} */ x) => {
+      lightAt(x, z, out);
       const left = Math.max(...out) ** 0.4; // a spent ray fades out
-      return `rgba(${tone(out, 1).map((v, c) => Math.round(Math.max(v, 60) * [1, 0.95, 0.72][c])).join(',')},${left.toFixed(3)})`;
+      return `rgba(${tone(out, 1).map((v, c) => Math.round(Math.max(v, 60) * [1, 0.92, 0.65][c])).join(',')},${left.toFixed(3)})`;
     };
-    for (let k = 0; k <= 20; k++) shade.addColorStop(k / 20, ink(start + (end - start) * k / 20));
+    const shade = ctx.createLinearGradient(px(from), 0, px(to), 0);
+    for (let k = 0; k <= 40; k++) shade.addColorStop(k / 40, ink(from + (to - from) * k / 40));
     ctx.strokeStyle = shade;
-    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
-    // An arrowhead a little way in, and one where the ray ends on the ground.
-    const turn = Math.atan2(y1 - y0, x1 - x0), size = ctx.lineWidth * 3.2;
-    for (const along of graze < 0 ? [end] : [start + 330, start + 1150]) {
-      if (along > end) continue;
-      const [ax, ay] = at(along);
-      ctx.fillStyle = ink(along);
-      ctx.save(); ctx.translate(ax, ay); ctx.rotate(turn);
-      ctx.beginPath(); ctx.moveTo(size * 0.4, 0); ctx.lineTo(-size, -size * 0.6); ctx.lineTo(-size, size * 0.6); ctx.fill();
-      ctx.restore();
-    }
+    ctx.beginPath(); ctx.moveTo(px(from), py(z)); ctx.lineTo(px(to), py(z)); ctx.stroke();
+    const size = ctx.lineWidth * 3.2, tip = px(hits ? to : -0.75);
+    ctx.fillStyle = ink(hits ? to : -0.75);
+    ctx.beginPath(); ctx.moveTo(tip, py(z)); ctx.lineTo(tip - size * 1.4, py(z) - size * 0.6); ctx.lineTo(tip - size * 1.4, py(z) + size * 0.6); ctx.fill();
   }
-  label('from the side', 8, sideY + 12, 'left', true);
 
-  // Your line of sight, as far as the air goes.
-  const e = look * rad, reach = -R * Math.sin(e) + Math.sqrt((R * Math.sin(e)) ** 2 - R * R + (R + TOP) ** 2);
-  const endX = Math.min(reach * Math.cos(e), EAST), endZ = endX * Math.tan(e);
-  const tall = Math.max(16, Math.min(30, sideH / 9)), eye = py(0) - tall * 0.87; // the line starts at your head
+  // You, as far past the sunset line as the sun is below your horizon, and
+  // your line of sight, from where you stand to where the air ends.
+  const d = below * rad, e = look * rad;
+  const turn = Math.sign(d) * Math.acos(1 - STRETCH * (1 - Math.cos(d)));
+  const reach = -R * Math.sin(e) + Math.sqrt((R * Math.sin(e)) ** 2 - R * R + (R + TOP) ** 2);
+  const endZ = 1 + STRETCH * (Math.cos(d) - 1 + reach * Math.sin(e - d) / R);
+  const endX = Math.sign(R * Math.sin(d) + reach * Math.cos(e - d)) * Math.sqrt(Math.max(0, box * box - endZ * endZ));
+  const youX = Math.sin(turn), youZ = Math.cos(turn);
   ctx.lineCap = 'round';
-  for (const [colour, width] of [['rgba(9, 12, 24, 0.6)', 5], ['#fff', 2.5]]) {
+  for (const [colour, width] of [['rgba(9, 12, 24, 0.6)', 4.5], ['#fff', 2]]) {
     ctx.strokeStyle = String(colour); ctx.lineWidth = Number(width);
-    ctx.beginPath(); ctx.moveTo(px(0), eye); ctx.lineTo(px(endX), eye + py(endZ) - py(0)); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(px(youX), py(youZ)); ctx.lineTo(px(endX), py(endZ)); ctx.stroke();
   }
-  person(px(0), py(0), tall);
-  label('you', px(0), py(0) + 12, 'center');
-  if (below > 0.4) label('Earth’s shadow', px(EAST) - 8, py(-R * (1 - Math.cos(EAST / R))) - 12, 'right');
+  ctx.save();
+  ctx.translate(px(youX), py(youZ)); ctx.rotate(turn);
+  person(0, 0, Math.max(11, Math.min(28, unit * 0.2)));
+  ctx.restore();
+  const inside = 1 - 12 / unit;
+  label('you', px(youX * inside), py(youZ * inside), 'center');
+  label('Earth’s shadow', w - 8, py(-0.65), 'right');
+  label('from the side', w - 8, sideY + 12, 'right', true);
+  label('not to scale', w - 8, sideY + sideH - 12, 'right');
   ctx.restore();
 }
 
@@ -207,7 +229,7 @@ canvas.addEventListener('pointerdown', event => {
 });
 canvas.addEventListener('pointermove', event => {
   if (drag?.id !== event.pointerId) return;
-  const perDegree = h * 0.46 * 0.88 / HIGH;
+  const perDegree = h * SKY_SHARE * 0.88 / HIGH;
   viz.set({ look: Math.max(0, Math.min(30, drag.look + (drag.y - event.clientY) / perDegree)) });
 });
 canvas.addEventListener('lostpointercapture', () => { drag = undefined; });
