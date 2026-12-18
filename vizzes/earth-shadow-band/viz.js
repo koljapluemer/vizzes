@@ -1,7 +1,7 @@
 import { viz } from 'viz';
 import { R, TOP, ambient, density, radiance, sunlight, tone } from '../../lib/sky/index.mjs';
 
-// Two pictures of one evening. Above: the sky opposite the sunset, as the
+// Two separate pictures of one evening, each in its own box. Above: the sky opposite the sunset, as the
 // model in lib/sky paints it. Below: the same air from the side, heights
 // stretched, coloured by the sunlight that still reaches it.
 const canvas = /** @type {HTMLCanvasElement} */ (document.querySelector('#scene'));
@@ -34,9 +34,25 @@ function raster(/** @type {number} */ x, /** @type {number} */ y, /** @type {num
   ctx.drawImage(small, x, y, bw, bh);
 }
 
-/** @param {string} text @param {number} x @param {number} y @param {CanvasTextAlign} [align] */
-function label(text, x, y, align = 'left') {
-  ctx.font = `${Math.max(10, Math.min(13, h / 28))}px system-ui, sans-serif`;
+/** A standing figure with its feet at (x, y), `tall` px high. @param {number} x @param {number} y @param {number} tall */
+function person(x, y, tall) {
+  const u = tall / 10;
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (const [colour, extra] of [['rgba(9, 12, 24, 0.7)', 2.4], ['#fff', 0]]) {
+    ctx.strokeStyle = ctx.fillStyle = String(colour);
+    ctx.lineWidth = 1.25 * u + Number(extra);
+    ctx.beginPath();
+    ctx.moveTo(x - 1.6 * u, y - 0.4 * u); ctx.lineTo(x, y - 4.2 * u); ctx.lineTo(x + 1.6 * u, y - 0.4 * u); // legs
+    ctx.moveTo(x, y - 4.2 * u); ctx.lineTo(x, y - 7 * u);                                                 // body
+    ctx.moveTo(x - 2.2 * u, y - 4.6 * u); ctx.lineTo(x, y - 6.6 * u); ctx.lineTo(x + 2.2 * u, y - 4.6 * u); // arms
+    ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, y - 8.7 * u, 1.5 * u + Number(extra) / 2, 0, 2 * Math.PI); ctx.fill();   // head
+  }
+}
+
+/** @param {string} text @param {number} x @param {number} y @param {CanvasTextAlign} [align] @param {boolean} [title] */
+function label(text, x, y, align = 'left', title = false) {
+  ctx.font = `${title ? '650 ' : ''}${Math.max(10, Math.min(13, h / 28))}px system-ui, sans-serif`;
   ctx.textAlign = align;
   ctx.textBaseline = 'middle';
   ctx.lineWidth = 3;
@@ -49,10 +65,12 @@ function label(text, x, y, align = 'left') {
 function draw() {
   if (!w || !h) return;
   const below = Number(viz.values.sun), look = Number(viz.values.look);
-  const gap = 4, skyH = Math.round((h - gap) * 0.46), sideY = skyH + gap, sideH = h - sideY;
+  const gap = Math.max(8, Math.min(14, h / 30)), corner = 6, skyH = Math.round((h - gap) * 0.46), sideY = skyH + gap, sideH = h - sideY;
   ctx.clearRect(0, 0, w, h);
 
   // The sky opposite the sunset. The eye adapts to the brightest part of it.
+  ctx.save();
+  ctx.beginPath(); ctx.roundRect(0, 0, w, skyH, corner); ctx.clip();
   const amb = ambient(below), out = [0, 0, 0];
   let white = 0;
   for (const e of [3, 10, 20, 32]) white = Math.max(white, ...radiance(Math.cos(e * rad), 0, Math.sin(e * rad), below, amb, out));
@@ -87,11 +105,15 @@ function draw() {
   ctx.beginPath(); ctx.arc(w / 2, lookY, 7, 0, 2 * Math.PI); ctx.stroke();
   label(`${look}°`, 16, lookY);
   label('opposite the sunset', w / 2, (horizon + skyH) / 2 + 0.5, 'center');
+  label('what you see', 8, 12, 'left', true);
+  ctx.restore();
 
   // The side view. Straight lines stay straight when heights are stretched.
   const sx = w / (EAST - WEST), sy = sideH / (UP - LOW);
   const px = (/** @type {number} */ x) => (x - WEST) * sx, py = (/** @type {number} */ z) => sideY + (UP - z) * sy;
   const d = below * rad, sunX = -Math.cos(d), sunZ = -Math.sin(d);
+  ctx.save();
+  ctx.beginPath(); ctx.roundRect(0, sideY, w, sideH, corner); ctx.clip();
   raster(0, sideY, w, sideH, Math.max(60, Math.round(w / 3)), Math.max(30, Math.round(sideH / 3)), (u, v) => {
     const x = WEST + u * (EAST - WEST), z = UP - v * (UP - LOW), r = Math.hypot(x, R + z), height = Math.max(0, r - R);
     if (height > TOP) return SPACE;
@@ -102,8 +124,6 @@ function draw() {
   });
 
   // The ground, drawn sharp over the coarse picture.
-  ctx.save();
-  ctx.beginPath(); ctx.rect(0, sideY, w, sideH); ctx.clip();
   ctx.fillStyle = css(GROUND);
   ctx.beginPath(); ctx.moveTo(0, h);
   for (let x = WEST; x <= EAST; x += 20) ctx.lineTo(px(x), py(Math.sqrt(R * R - x * x) - R));
@@ -124,24 +144,22 @@ function draw() {
     }
     ctx.beginPath(); ctx.moveTo(px(from), py(z0 + from * t)); ctx.lineTo(px(to), py(z0 + to * t)); ctx.stroke();
   }
-  label('sunlight →', 8, sideY + 12);
+  label('from the side', 8, sideY + 12, 'left', true);
+  label('sunlight →', 8, sideY + 12 + Math.max(15, h / 22));
 
   // Your line of sight, as far as the air goes.
   const e = look * rad, reach = -R * Math.sin(e) + Math.sqrt((R * Math.sin(e)) ** 2 - R * R + (R + TOP) ** 2);
   const endX = Math.min(reach * Math.cos(e), EAST), endZ = endX * Math.tan(e);
+  const tall = Math.max(16, Math.min(30, sideH / 9)), eye = py(0) - tall * 0.87; // the line starts at your head
   ctx.lineCap = 'round';
   for (const [colour, width] of [['rgba(9, 12, 24, 0.6)', 4.5], ['#fff', 2]]) {
     ctx.strokeStyle = String(colour); ctx.lineWidth = Number(width);
-    ctx.beginPath(); ctx.moveTo(px(0), py(0)); ctx.lineTo(px(endX), py(endZ)); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(px(0), eye); ctx.lineTo(px(endX), eye + py(endZ) - py(0)); ctx.stroke();
   }
-  ctx.fillStyle = '#fff';
-  ctx.beginPath(); ctx.arc(px(0), py(0), 4, 0, 2 * Math.PI); ctx.fill();
+  person(px(0), py(0), tall);
   label('you', px(0), py(0) + 12, 'center');
   if (below > 0.4) label('Earth’s shadow', px(EAST) - 8, py(-R * (1 - Math.cos(EAST / R))) - 12, 'right');
   ctx.restore();
-
-  ctx.fillStyle = '#fff';
-  ctx.fillRect(0, skyH, w, gap);
 }
 
 new ResizeObserver(() => {
