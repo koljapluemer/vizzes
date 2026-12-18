@@ -79,7 +79,15 @@ async function checkHost(page) {
   const full = await page.evaluate(() => document.fullscreenElement?.closest('.react-flow__node')?.getAttribute('data-id'));
   if (full !== 'mse') problems.push('enlarging did not put the node in fullscreen');
   if (!await iframe.evaluate(element => /** @type {any} */ (element).marked === true)) problems.push('enlarging replaced the frame');
+  const heights = await node.locator('form label').evaluateAll(fields => fields.map(field => field.getBoundingClientRect().height));
+  if (!heights.length || heights.some(height => height > 80)) problems.push('the enlarged form stretches its fields');
   if (await page.evaluate(() => !!document.fullscreenElement)) await page.evaluate(() => document.exitFullscreen());
+
+  // A docked form shows long labels in full.
+  await page.goto(`${origin}/v/error-tilt/`);
+  const labels = page.locator('.viz-page form label > span');
+  await labels.first().waitFor();
+  if (await labels.evaluateAll(spans => spans.some(span => span.scrollWidth > span.clientWidth))) problems.push('a docked form cuts off a label');
 
   // One viz's page keeps its values in ?a=.
   await page.goto(`${origin}/v/mse/?a=4`);

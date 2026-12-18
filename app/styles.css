@@ -56,7 +56,7 @@ body { background: var(--color-paper); color: var(--color-ink); font-family: sys
 /* One viz's page: the frame takes the room, the form docks beside it. */
 .viz-page { display: grid; grid-template-columns: 1fr 18rem; gap: .75rem; height: min(75vh, 48rem); }
 .viz-page .frame-box { height: auto; min-height: 0; }
-.viz-page > form { overflow: auto; align-content: start; }
+.viz-page > form { overflow: auto; }
 @media (max-width: 40rem) {
   .viz-page { grid-template-columns: 1fr; height: auto; }
   .viz-page .frame-box { height: 60vh; }
