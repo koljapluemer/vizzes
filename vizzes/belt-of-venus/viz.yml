@@ -1,0 +1,11 @@
+title: Why the band above the shadow is pink
+insight: Light that just clears the Earth's edge has crossed the most air and lost its blue, so the band above the shadow is pink.
+tags: [physics, atmosphere, light, twilight, scattering]
+params:
+  height: { type: number, label: Ray's lowest height, min: 0, max: 60, step: 1, default: 8, unit: km }
+presets:
+  - { label: Skimming the ground, values: { height: 2 } }
+  - { label: Through the ozone layer, values: { height: 22 } }
+  - { label: Above most of the air, values: { height: 50 } }
+links:
+  - { to: earth-shadow-band, direction: back }

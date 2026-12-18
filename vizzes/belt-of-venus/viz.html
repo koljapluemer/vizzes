@@ -1,0 +1,22 @@
+<svg id="plot" class="fill" viewBox="0 0 640 380" role="img" aria-label="Rays of sunlight pass over the curve of the Earth at different heights. The lower a ray passes, the more air it crosses and the redder and dimmer it comes out. Bars show how much red, green and blue light is left in the chosen ray.">
+  <defs>
+    <clipPath id="window"><rect width="500" height="380"/></clipPath>
+    <g id="gradients"></g>
+  </defs>
+  <g clip-path="url(#window)">
+    <rect class="space" width="500" height="380"/>
+    <g id="air"></g>
+    <path id="shadow" class="shadow"/>
+    <path id="earth" class="earth"/>
+    <g id="rays"></g>
+    <line id="ray" class="chosen" x1="0" x2="488"/>
+    <g id="strip"></g>
+    <text class="on-dark" x="8" y="16">sunlight →</text>
+    <text class="on-dark" x="482" y="348" text-anchor="end">shadow</text>
+    <text id="unit" class="on-dark" x="72">km</text>
+    <g id="handle" class="handle" tabindex="0" role="slider" aria-label="Ray's lowest height in km"><circle r="12"/><text id="value"></text></g>
+  </g>
+  <text class="label" x="581" y="34" text-anchor="middle">light left</text>
+  <g id="bars"></g>
+</svg>
+<p class="readout"><b>air crossed</b> <span><output id="crossed"></output> × the air overhead</span></p>

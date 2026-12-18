@@ -1,0 +1,10 @@
+.space { fill: #090c18; }
+.earth { fill: #1a1e1b; }
+.shadow { fill: #05070f; opacity: 0.7; }
+.air { fill: #7fa4ff; opacity: 0.075; }
+.ray { stroke-width: 3.5; }
+.chosen { stroke-width: 9; stroke-linecap: butt; }
+.on-dark { fill: #fff; font: 12px system-ui, sans-serif; dominant-baseline: central; }
+.label, .name, .percent { font: 12px system-ui, sans-serif; fill: var(--muted); text-anchor: middle; }
+.percent { fill: var(--ink); font-variant-numeric: tabular-nums; }
+.track { fill: none; stroke: var(--line); }
