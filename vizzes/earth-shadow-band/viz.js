@@ -1,5 +1,5 @@
 import { viz } from 'viz';
-import { R, TOP, ambient, density, radiance, sunlight, tone } from '../../lib/sky/index.mjs';
+import { R, TOP, alongRay, ambient, density, radiance, sunlight, tone } from '../../lib/sky/index.mjs';
 
 // Two separate pictures of one evening, each in its own box. Above: the sky opposite the sunset, as the
 // model in lib/sky paints it. Below: the same air from the side, heights
@@ -119,9 +119,20 @@ function draw() {
     if (height > TOP) return SPACE;
     sunlight(height, (x * sunX + (R + z) * sunZ) / r, out);
     // Thinner air scatters less, so it fades into space.
-    const thin = density(height) ** 0.12 * Math.min(1, (TOP - height) / 30);
+    const thin = 0.8 * density(height) ** 0.12 * Math.min(1, (TOP - height) / 30);
     return tone(out.map((v, c) => v + SKYLIGHT[c]), 1).map((v, c) => SPACE[c] + (v - SPACE[c]) * thin);
   });
+
+  // The sun, far off to the left in the direction you would have to look to
+  // see it: once it has set, the Earth's bulge is in the way.
+  const sunR = Math.max(9, Math.min(22, sideH / 12)), sunAt = WEST + sunR * 1.5 / sx, sunPx = px(sunAt), sunPy = py(sunAt * Math.tan(d));
+  const glow = ctx.createRadialGradient(sunPx, sunPy, sunR * 0.6, sunPx, sunPy, sunR * 3.2);
+  glow.addColorStop(0, 'rgba(255, 236, 150, 0.75)');
+  glow.addColorStop(1, 'rgba(255, 236, 150, 0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath(); ctx.arc(sunPx, sunPy, sunR * 3.2, 0, 2 * Math.PI); ctx.fill();
+  ctx.fillStyle = '#fff3b8';
+  ctx.beginPath(); ctx.arc(sunPx, sunPy, sunR, 0, 2 * Math.PI); ctx.fill();
 
   // The ground, drawn sharp over the coarse picture.
   ctx.fillStyle = css(GROUND);
@@ -129,30 +140,46 @@ function draw() {
   for (let x = WEST; x <= EAST; x += 20) ctx.lineTo(px(x), py(Math.sqrt(R * R - x * x) - R));
   ctx.lineTo(w, h); ctx.fill();
 
-  // Sunlight comes in from the left, rising by the angle the sun is below your horizon.
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
-  ctx.lineWidth = 1;
-  for (let k = -2; k <= 4; k++) {
-    const z0 = k * 40 - 10; // height where the ray crosses x = 0
-    const from = WEST;
-    let to = EAST;
-    // Stop at the ground: solve |(x, R + z0 + x tan d)| = R for the far crossing.
-    const t = Math.tan(d), a = 1 + t * t, b = 2 * (R + z0) * t, c = (R + z0) ** 2 - R * R, disc = b * b - 4 * a * c;
-    if (disc > 0) {
-      to = (-b - Math.sqrt(disc)) / (2 * a);
-      if (to <= from) continue;
+  // Its light: parallel rays, each named by the lowest height it passes the
+  // ground at (below zero: it hits the ground). A ray dims and reddens as it
+  // crosses air, and the last ones to clear the bulge edge the shadow.
+  const cosD = Math.cos(d), sinD = Math.sin(d);
+  ctx.lineCap = 'butt';
+  ctx.lineWidth = Math.max(1.5, Math.min(2.5, sideH / 110));
+  for (const graze of [-60, -40, -20, 4, 12, 24, 40, 60, 84, 112, 144, 180]) {
+    // `along` is km along the ray past its lowest point.
+    const at = (/** @type {number} */ along) => [px(along * cosD - (R + graze) * sinD), py((R + graze) * cosD + along * sinD - R)];
+    const start = (WEST + (R + graze) * sinD) / cosD;
+    const end = Math.min((EAST + (R + graze) * sinD) / cosD, graze < 0 ? -Math.sqrt(R * R - (R + graze) ** 2) : Infinity);
+    if (end <= start) continue;
+    const [x0, y0] = at(start), [x1, y1] = at(end), shade = ctx.createLinearGradient(x0, y0, x1, y1);
+    const ink = (/** @type {number} */ along) => {
+      alongRay(graze, along, out);
+      const left = Math.max(...out) ** 0.4; // a spent ray fades out
+      return `rgba(${tone(out, 1).map((v, c) => Math.round(Math.max(v, 60) * [1, 0.95, 0.72][c])).join(',')},${left.toFixed(3)})`;
+    };
+    for (let k = 0; k <= 20; k++) shade.addColorStop(k / 20, ink(start + (end - start) * k / 20));
+    ctx.strokeStyle = shade;
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    // An arrowhead a little way in, and one where the ray ends on the ground.
+    const turn = Math.atan2(y1 - y0, x1 - x0), size = ctx.lineWidth * 3.2;
+    for (const along of graze < 0 ? [end] : [start + 330, start + 1150]) {
+      if (along > end) continue;
+      const [ax, ay] = at(along);
+      ctx.fillStyle = ink(along);
+      ctx.save(); ctx.translate(ax, ay); ctx.rotate(turn);
+      ctx.beginPath(); ctx.moveTo(size * 0.4, 0); ctx.lineTo(-size, -size * 0.6); ctx.lineTo(-size, size * 0.6); ctx.fill();
+      ctx.restore();
     }
-    ctx.beginPath(); ctx.moveTo(px(from), py(z0 + from * t)); ctx.lineTo(px(to), py(z0 + to * t)); ctx.stroke();
   }
   label('from the side', 8, sideY + 12, 'left', true);
-  label('sunlight →', 8, sideY + 12 + Math.max(15, h / 22));
 
   // Your line of sight, as far as the air goes.
   const e = look * rad, reach = -R * Math.sin(e) + Math.sqrt((R * Math.sin(e)) ** 2 - R * R + (R + TOP) ** 2);
   const endX = Math.min(reach * Math.cos(e), EAST), endZ = endX * Math.tan(e);
   const tall = Math.max(16, Math.min(30, sideH / 9)), eye = py(0) - tall * 0.87; // the line starts at your head
   ctx.lineCap = 'round';
-  for (const [colour, width] of [['rgba(9, 12, 24, 0.6)', 4.5], ['#fff', 2]]) {
+  for (const [colour, width] of [['rgba(9, 12, 24, 0.6)', 5], ['#fff', 2.5]]) {
     ctx.strokeStyle = String(colour); ctx.lineWidth = Number(width);
     ctx.beginPath(); ctx.moveTo(px(0), eye); ctx.lineTo(px(endX), eye + py(endZ) - py(0)); ctx.stroke();
   }
