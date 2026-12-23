@@ -183,19 +183,20 @@ async function judge() {
     list.push(`- ${join(cwd, `${n}.png`)}: ${shot.label}`);
   }
   const controls = Object.values(about.params).map((/** @type {any} */ param) => param.label).join(', ') || 'none';
-  const shown = `Title: ${about.title}\nControls the viewer can change: ${controls}\n\nRead these pictures of it, taken at different settings:\n${list.join('\n')}`;
+  const pictures = `Controls the viewer can change: ${controls}\n\nRead these pictures of it, taken at different settings:\n${list.join('\n')}`;
 
   // A viewer who has not been told the insight says what they see.
   const guess = await ask(`You look at a small interactive visualization on ${site}
 
-${shown}
+${pictures}
 
-Nobody tells you what it is meant to show. From the pictures and how they differ, say in one sentence the insight a viewer would take away. Then say what, if anything, is unclear or hard to read.`,
+Nobody tells you its title or what it is meant to show. Look as a curious adult who does not know the subject would: go only by what the pictures show and how they differ, not by what you know about the subject you recognise. Say in one sentence the insight such a viewer would take away. Then say what, if anything, is unclear or hard to read.`,
   { type: 'object', properties: { insight: { type: 'string' }, unclear: { type: 'string' } }, required: ['insight', 'unclear'] }, cwd);
 
-  const verdict = await ask(`You judge a visualization for ${site}
+  const verdict = () => ask(`You judge a visualization for ${site}
 
-${shown}
+Title: ${about.title}
+${pictures}
 
 Insight it is meant to show: ${about.insight}
 A viewer who was not told this took away: "${guess.insight}" They found unclear: "${guess.unclear}"
@@ -203,12 +204,16 @@ A viewer who was not told this took away: "${guess.insight}" They found unclear:
 Rate the visualization, not the topic or the sentence: would a viewer who plays with it see the intended insight for themselves? A good one makes the insight visible in the picture and in how it changes between settings, and the untold viewer came close to it. A poor one is cluttered or bare, shows something else, needs its text to be understood, is only a labelled diagram or a plain chart, or has overlapping or unreadable parts.
 
 ${scale}
+A 3 means a curious adult who does not know the subject would get the insight from the picture alone, and that you find no fault a viewer would stumble over. A clever picture that only someone who knows the subject can read is a 2, and so is one with a fault that matters. An elaborate picture is not a better one.
 Then list the faults that most hold it back, most important first, each one concrete enough to act on (at most 4; none if there are none).`,
   { type: 'object', properties: { score: { type: 'integer', minimum: 1, maximum: 3 }, reason: { type: 'string' }, faults: { type: 'array', items: { type: 'string' } } }, required: ['score', 'reason', 'faults'] }, cwd);
 
-  const result = { key, attempt: about.attempt, tier: about.tier, title: about.title, insight: about.insight, guess, ...verdict, shot: taken[0].file };
+  // Two judges who do not see each other; the lower score counts.
+  const verdicts = (await Promise.all([verdict(), verdict()])).sort((a, b) => a.score - b.score);
+  const [low, other] = verdicts;
+  const result = { key, attempt: about.attempt, tier: about.tier, title: about.title, insight: about.insight, guess, ...low, scores: verdicts.map(v => v.score), second: other, shot: taken[0].file };
   await record('viz', result);
-  console.log(JSON.stringify({ attempt: about.attempt, tier: about.tier, blindViewer: guess, score: verdict.score, reason: verdict.reason, faults: verdict.faults, pictures: taken }, null, 1));
+  console.log(JSON.stringify({ attempt: about.attempt, tier: about.tier, blindViewer: guess, score: low.score, scores: result.scores, reason: low.reason, faults: [...low.faults, ...other.faults], pictures: taken }, null, 1));
 }
 
 async function page() {
