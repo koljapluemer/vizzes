@@ -7,4 +7,5 @@ public/graph.json
 *.tsbuildinfo
 .cache/
 /drafts/
+/judge/
 .env

@@ -14,7 +14,8 @@
     "catalog": "node scripts/catalog.mjs",
     "new": "node scripts/new-viz.mjs",
     "generate": "node scripts/generate.mjs",
-    "bench": "node scripts/generate.mjs --bench"
+    "bench": "node scripts/generate.mjs --bench",
+    "judge": "node scripts/judge.mjs"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",

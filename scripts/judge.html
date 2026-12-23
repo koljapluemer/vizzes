@@ -1,0 +1,78 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Viz judges</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 14px/1.4 system-ui, sans-serif; margin: 1.5rem; }
+  h1 { font-size: 1.2rem; margin: 0 0 .5rem; }
+  #summary { margin: 0 0 1rem; color: GrayText; }
+  #summary b { color: CanvasText; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { padding: .5rem .6rem; vertical-align: top; text-align: left; border-bottom: 1px solid color-mix(in srgb, CanvasText 15%, transparent); }
+  thead th { position: sticky; top: 0; background: Canvas; white-space: nowrap; }
+  th[data-key] { cursor: pointer; }
+  th[data-key]:hover { text-decoration: underline; }
+  th.group { border-bottom: 0; padding-bottom: 0; }
+  td.shot { width: 260px; }
+  td.shot img { width: 260px; display: block; border-radius: 4px; border: 1px solid color-mix(in srgb, CanvasText 15%, transparent); }
+  td.what { min-width: 16rem; max-width: 26rem; }
+  td.what small { color: GrayText; }
+  td.rate { min-width: 8rem; max-width: 14rem; font-size: 12px; color: GrayText; }
+  .score { display: inline-block; min-width: 1.5rem; text-align: center; border-radius: 4px; font-weight: 600; font-size: 14px; color: #fff; margin-right: .3rem; }
+  .s1 { background: #c0392b; } .s2 { background: #b7860b; } .s3 { background: #2e8b57; }
+  .off { outline: 2px solid CanvasText; outline-offset: 1px; }
+</style>
+<h1>Viz judges</h1>
+<p id="summary"></p>
+<table><thead></thead><tbody></tbody></table>
+<script>
+const data = /*DATA*/null;
+const { vizzes, judges, mine, stages } = data;
+const raters = [...(mine ? [['mine', mine]] : []), ...Object.entries(judges)];
+const score = (ratings, id, stage) => ratings[id]?.[stage]?.score;
+const escape = text => String(text).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+// How each judge compares with you: the share of exact matches, and of vizzes it is off by two.
+if (mine) {
+  document.getElementById('summary').innerHTML = 'Against your ratings — ' + Object.entries(judges).map(([name, ratings]) =>
+    `<b>${escape(name)}</b>: ` + stages.map(stage => {
+      const pairs = vizzes.map(viz => [score(mine, viz.id, stage), score(ratings, viz.id, stage)]).filter(([a, b]) => a && b);
+      if (!pairs.length) return `${stage} –`;
+      const same = pairs.filter(([a, b]) => a === b).length, far = pairs.filter(([a, b]) => Math.abs(a - b) === 2).length;
+      return `${stage} ${Math.round(100 * same / pairs.length)}% same, ${far} opposite (n=${pairs.length})`;
+    }).join('; ')).join(' · ') + '. An outlined rating differs from yours.';
+} else {
+  document.getElementById('summary').textContent = 'Add judge/mine.yml (id: [topic, insight, viz], each 1–3) and run `npm run judge -- --page` to compare with your own ratings.';
+}
+
+document.querySelector('thead').innerHTML =
+  `<tr><th class="group" colspan="2"></th>${raters.map(([name]) => `<th class="group" colspan="${stages.length}">${escape(name)}</th>`).join('')}</tr>` +
+  `<tr><th></th><th data-key="id">Viz</th>${raters.map(([name]) => stages.map(stage => `<th data-key="${escape(name)}/${stage}">${stage}</th>`).join('')).join('')}</tr>`;
+
+let sort = { key: 'id', down: false };
+function draw() {
+  const value = viz => {
+    if (sort.key === 'id') return viz.id;
+    const [name, stage] = sort.key.split('/');
+    return score(Object.fromEntries(raters)[name], viz.id, stage) ?? 0;
+  };
+  const rows = [...vizzes].sort((a, b) => (value(a) > value(b) ? 1 : value(a) < value(b) ? -1 : a.id.localeCompare(b.id)) * (sort.down ? -1 : 1));
+  document.querySelector('tbody').innerHTML = rows.map(viz => `<tr>
+    <td class="shot"><a href="shots/${viz.id}/0.png"><img loading="lazy" src="shots/${viz.id}/0.png" alt=""></a></td>
+    <td class="what"><b>${escape(viz.title)}</b> <small>${viz.id}</small><br>${escape(viz.insight)}</td>
+    ${raters.map(([name, ratings]) => stages.map(stage => {
+      const rating = ratings[viz.id]?.[stage];
+      if (!rating) return '<td class="rate">–</td>';
+      const own = name !== 'mine' && mine ? score(mine, viz.id, stage) : undefined;
+      return `<td class="rate"><span class="score s${rating.score}${own && own !== rating.score ? ' off' : ''}">${rating.score}</span>${escape(rating.reason)}</td>`;
+    }).join('')).join('')}
+  </tr>`).join('');
+}
+document.querySelector('thead').addEventListener('click', event => {
+  const key = event.target.dataset?.key;
+  if (!key) return;
+  sort = { key, down: sort.key === key ? !sort.down : key !== 'id' };
+  draw();
+});
+draw();
+</script>
