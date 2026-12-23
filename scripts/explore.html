@@ -1,0 +1,56 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Explore loop</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 14px/1.45 system-ui, sans-serif; margin: 1.5rem auto; max-width: 1200px; padding: 0 1rem; }
+  h1 { font-size: 1.2rem; margin: 0 0 .3rem; }
+  #summary { color: GrayText; margin: 0 0 1.2rem; }
+  article { display: grid; grid-template-columns: 340px 1fr; gap: 1rem 1.4rem; padding: 1.2rem 0; border-top: 1px solid color-mix(in srgb, CanvasText 15%, transparent); }
+  article img { width: 340px; display: block; border-radius: 4px; border: 1px solid color-mix(in srgb, CanvasText 15%, transparent); }
+  h2 { font-size: 1.05rem; margin: 0; }
+  h2 small { font-weight: normal; color: GrayText; }
+  .insight { margin: .2rem 0 .5rem; font-size: 15px; }
+  .muted, small { color: GrayText; }
+  details { margin: .35rem 0; }
+  summary { cursor: pointer; }
+  ul { margin: .3rem 0; padding-left: 1.2rem; }
+  li { margin: .2rem 0; }
+  .score { display: inline-block; min-width: 1.4rem; text-align: center; border-radius: 4px; font-weight: 600; color: #fff; margin-right: .3rem; }
+  .s1 { background: #c0392b; } .s2 { background: #b7860b; } .s3 { background: #2e8b57; } .s0 { background: gray; }
+  .chosen { font-weight: 600; }
+  a { color: inherit; }
+</style>
+<h1>Explore loop</h1>
+<p id="summary"></p>
+<main></main>
+<script>
+const runs = /*DATA*/null;
+const escape = text => String(text ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const chip = score => `<span class="score s${score ?? 0}">${score ?? '–'}</span>`;
+const last = run => run.viz.at(-1);
+const built = runs.filter(run => last(run));
+document.getElementById('summary').textContent = `${runs.length} runs, ${built.length} with a judged viz: ` +
+  [3, 2, 1].map(score => `${built.filter(run => last(run).score === score).length} rated ${score}`).join(', ') +
+  '. Scores are the blind judges\', 1 to 3. Open a draft in the drafts viewer (mise run dev) to try it, review it and promote it.';
+document.querySelector('main').innerHTML = [...runs].sort((a, b) => (last(b)?.score ?? 0) - (last(a)?.score ?? 0) || a.run.localeCompare(b.run)).map(run => {
+  const brief = run.brief, final = last(run);
+  const rated = (rounds, text, chosen) => rounds.map((ratings, n) => `<ul>${ratings.map(item =>
+    `<li class="${text(item) === chosen ? 'chosen' : ''}">${chip(item.score)}${escape(text(item))}${item.about ? ` <span class="muted">${escape(item.about)}</span>` : ''}<br><small>${escape(item.reason)}</small></li>`).join('')}</ul>`).join('<small>then</small>');
+  const best = rounds => Math.max(0, ...rounds.flat().map(item => item.score ?? 0)) || undefined;
+  return `<article>
+    <div>${run.shot ? `<a href="${escape(run.shot)}"><img loading="lazy" src="${escape(run.shot)}" alt=""></a>` : '<span class="muted">no picture yet</span>'}</div>
+    <div>
+      <h2>${chip(final?.score)}${escape(brief?.title ?? run.run)} <small>${escape(run.run)}${brief?.key ? ` · <a href="http://localhost:4321/drafts/#${escape(brief.key)}">draft</a>` : ''}</small></h2>
+      <p class="insight">${escape(brief?.insight ?? '')}</p>
+      ${brief?.why ? `<p class="muted">Why the agent chose it: ${escape(brief.why)}</p>` : ''}
+      ${final ? `<p>${escape(final.reason)}<br><small>A viewer who was not told the insight took away: “${escape(final.guess?.insight)}”</small></p>` : ''}
+      ${final?.faults?.length ? `<details><summary>Faults the judge still sees</summary><ul>${final.faults.map(fault => `<li>${escape(fault)}</li>`).join('')}</ul></details>` : ''}
+      ${run.viz.length > 1 ? `<details><summary>Viz over ${run.viz.length} judged revisions: ${run.viz.map(viz => viz.score).join(' → ')} (${run.attempts} attempts written)</summary><ul>${run.viz.map(viz => `<li>${chip(viz.score)}attempt ${viz.attempt}: ${escape(viz.reason)}</li>`).join('')}</ul></details>` : ''}
+      <details><summary>${chip(best(run.topics))}Topic candidates</summary>${rated(run.topics, item => item.title, brief?.title)}</details>
+      <details><summary>${chip(best(run.insights))}Insight candidates</summary>${rated(run.insights, item => item.insight, brief?.insight)}</details>
+      ${brief?.sources?.length ? `<p><small>Sources: ${brief.sources.map(url => `<a href="${escape(url)}">${escape(String(url).replace(/^https?:\/\/(www\.)?/, '').slice(0, 50))}</a>`).join(' · ')}</small></p>` : ''}
+    </div>
+  </article>`;
+}).join('');
+</script>

@@ -8,4 +8,5 @@ public/graph.json
 .cache/
 /drafts/
 /judge/
+/explore/
 .env
