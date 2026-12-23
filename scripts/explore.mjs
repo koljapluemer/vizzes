@@ -13,6 +13,7 @@
 //   node scripts/explore.mjs judge <run>     a blind viewer guesses the insight from the pictures, then a judge rates the viz
 //   node scripts/explore.mjs page            write explore/index.html
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { appendFile, mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -141,6 +142,16 @@ async function start() {
   console.log(`\nWrite the files into ${new URL('work/', folder).pathname} and check them with: node scripts/explore.mjs write ${run}`);
 }
 
+/** A hash of the files in work/, so a judgement stays with the files it judged. */
+async function workHash() {
+  const hash = createHash('sha256');
+  for (const name of vizFiles) {
+    const file = new URL(`work/${name}`, folder);
+    if (existsSync(file)) hash.update(name).update(await readFile(file));
+  }
+  return hash.digest('hex').slice(0, 12);
+}
+
 async function write() {
   const { key } = await readJson('draft.json');
   /** @type {Record<string, string>} */
@@ -152,7 +163,7 @@ async function write() {
   const { text, pictures } = await tool('write_draft', { draft: key, files: changed });
   if (pictures[0]) await writeFile(new URL('work/picture.png', folder), pictures[0]);
   const result = JSON.parse(text);
-  await record('attempt', { key, attempt: result.attempt, tier: result.tier, problems: result.problems.length + result.typeErrors.length });
+  await record('attempt', { key, attempt: result.attempt, tier: result.tier, files: await workHash(), problems: result.problems.length + result.typeErrors.length });
   console.log(text);
   if (pictures[0]) console.log(`Picture at the defaults: ${new URL('work/picture.png', folder).pathname}`);
 }
@@ -211,7 +222,7 @@ Then list the faults that most hold it back, most important first, each one conc
   // Two judges who do not see each other; the lower score counts.
   const verdicts = (await Promise.all([verdict(), verdict()])).sort((a, b) => a.score - b.score);
   const [low, other] = verdicts;
-  const result = { key, attempt: about.attempt, tier: about.tier, title: about.title, insight: about.insight, guess, ...low, scores: verdicts.map(v => v.score), second: other, shot: taken[0].file };
+  const result = { key, attempt: about.attempt, files: await workHash(), tier: about.tier, title: about.title, insight: about.insight, guess, ...low, scores: verdicts.map(v => v.score), second: other, shot: taken[0].file };
   await record('viz', result);
   console.log(JSON.stringify({ attempt: about.attempt, tier: about.tier, blindViewer: guess, score: low.score, scores: result.scores, reason: low.reason, faults: [...low.faults, ...other.faults], pictures: taken }, null, 1));
 }
@@ -222,10 +233,14 @@ async function page() {
   const data = runs.map(name => {
     const of = (/** @type {string} */ stage) => lines.filter(line => line.run === name && line.stage === stage);
     const vizzes = of('viz');
+    // The verdict that counts is the latest on the files of the last attempt: a builder may go back to a better attempt.
+    const kept = of('attempt').at(-1)?.files;
+    const final = vizzes.findLast(viz => kept && viz.files === kept) ?? vizzes.at(-1);
     return {
       run: name, brief: of('brief').at(-1), topics: of('topics').map(line => line.ratings), insights: of('insights').map(line => line.ratings),
-      attempts: of('attempt').length, viz: vizzes.map(({ attempt, tier, score, reason, faults, guess }) => ({ attempt, tier, score, reason, faults, guess })),
-      shot: vizzes.at(-1)?.shot.replace(out.pathname, ''),
+      attempts: of('attempt').length, viz: vizzes.map(({ attempt, tier, score, scores, reason, faults, guess }) => ({ attempt, tier, score, scores, reason, faults, guess })),
+      final: final && { attempt: final.attempt, score: final.score, scores: final.scores, reason: final.reason, faults: final.faults, guess: final.guess },
+      shot: final?.shot.replace(out.pathname, ''),
     };
   });
   const template = await readFile(new URL('scripts/explore.html', root), 'utf8');

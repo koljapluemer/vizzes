@@ -28,7 +28,7 @@
 const runs = /*DATA*/null;
 const escape = text => String(text ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const chip = score => `<span class="score s${score ?? 0}">${score ?? '–'}</span>`;
-const last = run => run.viz.at(-1);
+const last = run => run.final;
 const built = runs.filter(run => last(run));
 document.getElementById('summary').textContent = `${runs.length} runs, ${built.length} with a judged viz: ` +
   [3, 2, 1].map(score => `${built.filter(run => last(run).score === score).length} rated ${score}`).join(', ') +
@@ -46,7 +46,7 @@ document.querySelector('main').innerHTML = [...runs].sort((a, b) => (last(b)?.sc
       ${brief?.why ? `<p class="muted">Why the agent chose it: ${escape(brief.why)}</p>` : ''}
       ${final ? `<p>${escape(final.reason)}<br><small>A viewer who was not told the insight took away: “${escape(final.guess?.insight)}”</small></p>` : ''}
       ${final?.faults?.length ? `<details><summary>Faults the judge still sees</summary><ul>${final.faults.map(fault => `<li>${escape(fault)}</li>`).join('')}</ul></details>` : ''}
-      ${run.viz.length > 1 ? `<details><summary>Viz over ${run.viz.length} judged revisions: ${run.viz.map(viz => viz.score).join(' → ')} (${run.attempts} attempts written)</summary><ul>${run.viz.map(viz => `<li>${chip(viz.score)}attempt ${viz.attempt}: ${escape(viz.reason)}</li>`).join('')}</ul></details>` : ''}
+      ${run.viz.length > 1 ? `<details><summary>Viz over ${run.viz.length} judged revisions: ${run.viz.map(viz => viz.score).join(' → ')} (${run.attempts} attempts written)</summary><ul>${run.viz.map(viz => `<li>${chip(viz.score)}attempt ${viz.attempt}${viz.scores ? ` (judges ${viz.scores.join(', ')})` : ' (first, lenient judge)'}: ${escape(viz.reason)}</li>`).join('')}</ul></details>` : ''}
       <details><summary>${chip(best(run.topics))}Topic candidates</summary>${rated(run.topics, item => item.title, brief?.title)}</details>
       <details><summary>${chip(best(run.insights))}Insight candidates</summary>${rated(run.insights, item => item.insight, brief?.insight)}</details>
       ${brief?.sources?.length ? `<p><small>Sources: ${brief.sources.map(url => `<a href="${escape(url)}">${escape(String(url).replace(/^https?:\/\/(www\.)?/, '').slice(0, 50))}</a>`).join(' · ')}</small></p>` : ''}
