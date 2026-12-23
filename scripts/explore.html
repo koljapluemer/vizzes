@@ -36,7 +36,7 @@ document.getElementById('summary').textContent = `${runs.length} runs, ${built.l
 document.querySelector('main').innerHTML = [...runs].sort((a, b) => (last(b)?.score ?? 0) - (last(a)?.score ?? 0) || a.run.localeCompare(b.run)).map(run => {
   const brief = run.brief, final = last(run);
   const rated = (rounds, text, chosen) => rounds.map((ratings, n) => `<ul>${ratings.map(item =>
-    `<li class="${text(item) === chosen ? 'chosen' : ''}">${chip(item.score)}${escape(text(item))}${item.about ? ` <span class="muted">${escape(item.about)}</span>` : ''}<br><small>${escape(item.reason)}</small></li>`).join('')}</ul>`).join('<small>then</small>');
+    `<li class="${text(item) === chosen ? 'chosen' : ''}">${chip(item.score)}${item.rank ? `<small>#${item.rank}</small> ` : ''}${escape(text(item))}${item.about ? ` <span class="muted">${escape(item.about)}</span>` : ''}<br><small>${escape(item.reason)}</small></li>`).join('')}</ul>`).join('<small>then</small>');
   const best = rounds => Math.max(0, ...rounds.flat().map(item => item.score ?? 0)) || undefined;
   return `<article>
     <div>${run.shot ? `<a href="${escape(run.shot)}"><img loading="lazy" src="${escape(run.shot)}" alt=""></a>` : '<span class="muted">no picture yet</span>'}</div>

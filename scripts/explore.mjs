@@ -28,8 +28,9 @@ const [command, run] = process.argv.slice(2);
 const folder = new URL(`runs/${run}/`, out);
 
 const site = 'a site of small interactive visualizations that give visual intuition for science, maths and engineering. Each visualization shows one insight, a single sentence, to a curious adult; the viewer changes a few controls and sees the insight for themselves.';
+const ranked = 'Also rank the candidates against each other, 1 for the best, with no ties.';
 const scale = 'Rate from 1 to 3: 1 = poor, drop it; 2 = fine, but nobody would miss it; 3 = good, clearly worth making. Be strict: most candidates anywhere are a 2, and a 3 must be earned. Give one or two short sentences of reason.';
-const rated = { type: 'object', properties: { ratings: { type: 'array', items: { type: 'object', properties: { n: { type: 'integer' }, score: { type: 'integer', minimum: 1, maximum: 3 }, reason: { type: 'string' } }, required: ['n', 'score', 'reason'] } } }, required: ['ratings'] };
+const rated = { type: 'object', properties: { ratings: { type: 'array', items: { type: 'object', properties: { n: { type: 'integer' }, score: { type: 'integer', minimum: 1, maximum: 3 }, rank: { type: 'integer', minimum: 1 }, reason: { type: 'string' } }, required: ['n', 'score', 'rank', 'reason'] } } }, required: ['ratings'] };
 
 /** @param {string} name @returns {Promise<any>} */
 const readJson = async name => JSON.parse(await readFile(new URL(name, folder), 'utf8'));
@@ -98,6 +99,7 @@ async function topics() {
 Rate each topic below, before anyone has decided what exactly to show about it. A good topic is one where seeing something move or change makes it click, which a curious person would want to understand, and which a small picture with a few controls can carry. A poor one is not visual, is too broad or too narrow to matter, is common textbook fare with a hundred visualizations already, or repeats something already there.
 
 ${scale}
+${ranked}
 
 Already on the site or in the making (a repeat of one of these rates 1):
 ${(await taken()).map(title => `- ${title}`).join('\n')}
@@ -118,6 +120,7 @@ async function insights() {
 The topic is settled: "${title}" (${about}). Each candidate below is the one sentence a visualization of it would show. Rate each sentence, before anyone has designed the picture. A good insight is true, specific, says why or how and not only that, is not obvious to a curious adult, and is something a picture that the viewer changes can show. A poor one is vague, a definition, a mere fact or number, trivial, wrong, two insights in one, or needs words rather than a picture.
 
 ${scale}
+${ranked}
 
 Candidates:
 ${candidates.map((candidate, n) => `${n + 1}. ${candidate.insight}`).join('\n')}`, rated, await emptyFolder());
