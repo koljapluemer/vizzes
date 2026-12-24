@@ -245,7 +245,7 @@ async function judge() {
 async function siteVizzes() {
   const ids = process.argv.slice(3);
   const catalog = /** @type {any} */ ((await callTool('catalog', { kind: 'vizzes' }, context())).content[0]).text;
-  const all = catalog.split('\n').map((/** @type {string} */ line) => line.split(' | ')[0].trim()).filter((/** @type {string} */ id) => /^[a-z0-9-]+$/.test(id));
+  const all = catalog.split('\n').map((/** @type {string} */ line) => line.split(' | ')[0].replace(/^viz /, '').trim()).filter((/** @type {string} */ id) => /^[a-z0-9-]+$/.test(id));
   const file = new URL(`judge/ratings/${model}-strict.json`, root);
   await mkdir(new URL('judge/ratings/', root), { recursive: true });
   /** @type {Record<string, any>} */
