@@ -12,6 +12,7 @@
 //   node scripts/explore.mjs shots <run>     pictures of the draft at its defaults and presets
 //   node scripts/explore.mjs judge <run>     a blind viewer guesses the insight from the pictures, then a judge rates the viz
 //   node scripts/explore.mjs page            write explore/index.html
+//   node scripts/explore.mjs site [ids]      the site's own vizzes through the viz judges, for the page of `npm run judge`
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -169,12 +170,13 @@ async function write() {
 }
 
 /** Pictures of the draft's latest attempt at its defaults and presets, about a laptop screen each. */
-async function shots() {
-  const { key } = await readJson('draft.json');
+/** @param {string} [ref] a draft key or a viz id; this run's draft by default @param {URL} [dir] where the pictures go */
+async function shots(ref, dir) {
+  const key = ref ?? (await readJson('draft.json')).key;
   const about = JSON.parse((await tool('get_viz', { vizzes: [{ viz: key }], source: false })).text);
   /** @type {{ label: string, values: object }[]} */
   const views = [{ label: 'Default values', values: {} }, ...about.presets].slice(0, 6);
-  const into = new URL(`shots/${about.attempt}/`, folder);
+  const into = dir ?? new URL(`shots/${about.attempt}/`, folder);
   await mkdir(into, { recursive: true });
   const { pictures } = await tool('preview', { vizzes: views.map(view => ({ viz: key, values: view.values })), size: 'large' });
   const taken = [];
@@ -185,8 +187,12 @@ async function shots() {
   return { key, about, taken };
 }
 
-async function judge() {
-  const { key, about, taken } = await shots();
+/**
+ * A blind viewer and two judges on the pictures of a draft or a viz.
+ * @param {string} [ref] @param {URL} [dir]
+ */
+async function verdictOf(ref, dir) {
+  const { key, about, taken } = await shots(ref, dir);
   const cwd = await emptyFolder();
   const list = [];
   for (const [n, shot] of taken.entries()) {
@@ -222,9 +228,41 @@ Then list the faults that most hold it back, most important first, each one conc
   // Two judges who do not see each other; the lower score counts.
   const verdicts = (await Promise.all([verdict(), verdict()])).sort((a, b) => a.score - b.score);
   const [low, other] = verdicts;
-  const result = { key, attempt: about.attempt, files: await workHash(), tier: about.tier, title: about.title, insight: about.insight, guess, ...low, scores: verdicts.map(v => v.score), second: other, shot: taken[0].file };
+  return { key, about, taken, guess, low, other, scores: verdicts.map(v => v.score) };
+}
+
+async function judge() {
+  const { key, about, taken, guess, low, other, scores } = await verdictOf();
+  const result = { key, attempt: about.attempt, files: await workHash(), tier: about.tier, title: about.title, insight: about.insight, guess, ...low, scores, second: other, shot: taken[0].file };
   await record('viz', result);
   console.log(JSON.stringify({ attempt: about.attempt, tier: about.tier, blindViewer: guess, score: low.score, scores: result.scores, reason: low.reason, faults: [...low.faults, ...other.faults], pictures: taken }, null, 1));
+}
+
+/**
+ * The site's own vizzes through the same viewer and judges, for the page of `npm run judge`:
+ * judge/ratings/<model>-strict.json. Skips those already judged. `site mse bezier` judges only those.
+ */
+async function siteVizzes() {
+  const ids = process.argv.slice(3);
+  const catalog = /** @type {any} */ ((await callTool('catalog', { kind: 'vizzes' }, context())).content[0]).text;
+  const all = catalog.split('\n').map((/** @type {string} */ line) => line.split(' | ')[0].trim()).filter((/** @type {string} */ id) => /^[a-z0-9-]+$/.test(id));
+  const file = new URL(`judge/ratings/${model}-strict.json`, root);
+  await mkdir(new URL('judge/ratings/', root), { recursive: true });
+  /** @type {Record<string, any>} */
+  const ratings = existsSync(file) ? JSON.parse(await readFile(file, 'utf8')) : {};
+  const queue = (ids.length ? ids : all).filter((/** @type {string} */ id) => ids.length || !ratings[id]?.viz);
+  await Promise.all(Array.from({ length: 3 }, async () => {
+    for (let id = queue.shift(); id; id = queue.shift()) {
+      try {
+        const { guess, low, scores } = await verdictOf(id, new URL(`site-shots/${id}/`, out));
+        ratings[id] = { viz: { score: low.score, reason: `${low.reason} Judges: ${scores.join(', ')}. Blind viewer: “${guess.insight}”` } };
+        await writeFile(file, JSON.stringify(ratings, null, 2));
+        console.log(`${id}: ${scores.join(', ')}`);
+      } catch (error) {
+        console.error(`✗ ${id}: ${/** @type {Error} */ (error).message}`);
+      }
+    }
+  }));
 }
 
 async function page() {
@@ -248,12 +286,12 @@ async function page() {
   console.log(`Page: ${new URL('index.html', out).pathname}`);
 }
 
-const commands = { topics, insights, new: start, write, shots: async () => console.log(JSON.stringify((await shots()).taken, null, 1)), judge, page };
-if (!(command in commands) || (command !== 'page' && !run)) {
+const commands = { topics, insights, new: start, write, shots: async () => console.log(JSON.stringify((await shots()).taken, null, 1)), judge, page, site: siteVizzes };
+if (!(command in commands) || (!['page', 'site'].includes(command) && !run)) {
   console.error('Usage: node scripts/explore.mjs topics|insights|new|write|shots|judge <run>, or page');
   process.exit(1);
 }
-await mkdir(command === 'page' ? out : folder, { recursive: true });
+await mkdir(['page', 'site'].includes(command) ? out : folder, { recursive: true });
 try {
   await commands[/** @type {keyof typeof commands} */ (command)]();
 } catch (error) {
