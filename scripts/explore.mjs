@@ -355,6 +355,14 @@ Give the order as letters, best first, each letter once, and one sentence each o
 async function page() {
   const lines = await ledger();
   const runs = existsSync(new URL('runs/', out)) ? (await readdir(new URL('runs/', out))).sort() : [];
+  // Each run's place among the site's vizzes and the drafts, averaged over the rankings kept (rank.json, rank-1.json).
+  /** @type {Record<string, { place: number, of: number }[]>} */
+  const places = {};
+  for (const name of ['rank-1.json', 'rank.json']) {
+    if (!existsSync(new URL(name, out))) continue;
+    const { table } = JSON.parse(await readFile(new URL(name, out), 'utf8'));
+    for (const row of table) (places[row.id] ??= []).push({ place: row.place, of: table.length });
+  }
   const data = runs.map(name => {
     const of = (/** @type {string} */ stage) => lines.filter(line => line.run === name && line.stage === stage);
     const vizzes = of('viz');
@@ -362,7 +370,7 @@ async function page() {
     const kept = of('attempt').at(-1)?.files;
     const final = vizzes.findLast(viz => kept && viz.files === kept) ?? vizzes.at(-1);
     return {
-      run: name, brief: of('brief').at(-1), topics: of('topics').map(line => line.ratings), insights: of('insights').map(line => line.ratings),
+      run: name, places: places[name] ?? [], brief: of('brief').at(-1), topics: of('topics').map(line => line.ratings), insights: of('insights').map(line => line.ratings),
       attempts: of('attempt').length, viz: vizzes.map(({ attempt, tier, score, scores, reason, faults, guess }) => ({ attempt, tier, score, scores, reason, faults, guess })),
       final: final && { attempt: final.attempt, score: final.score, scores: final.scores, reason: final.reason, faults: final.faults, guess: final.guess },
       shot: final?.shot.replace(out.pathname, ''),

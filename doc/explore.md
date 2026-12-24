@@ -2,6 +2,10 @@
 
 An experiment: agents browse the web for something they find worth seeing, write a viz for it, and blind judges rate each stage before the next begins. The topic is judged before an insight is designed, and the insight before the viz. `scripts/explore.mjs` holds the tools; its header lists the commands. One run lives in `explore/runs/<run>/`, every judgement is a line of `explore/ledger.jsonl`, and `node scripts/explore.mjs page` writes `explore/index.html`, the overview. The vizzes are drafts (doc/drafts.md): try, review and promote them in the drafts viewer. `explore/` is not committed.
 
+Two more commands judge the judges. `node scripts/explore.mjs site` puts the site's own vizzes through the same blind viewer and two judges, and `node scripts/explore.mjs rank` has judges order mixed groups of six, site vizzes and drafts together. Both write a column for the page of `npm run judge` (`judge/ratings/opus-strict.json`, `opus-rank.json`), where your own ratings in `judge/mine.yml` show beside them.
+
+What the first night showed (20 runs): the 1-to-3 score does not tell the site's vizzes apart (44 of 48 got 2) and hardly agrees with the rank among drafts; the rank repeats well (Spearman 0.87 between two rankings). Judges see only stills, so vizzes whose insight unfolds in time tend to stay at 2. Judges do not check facts. Polishing a viz rated 3 twice made it a 2.
+
 A run has two agents, a scout and then a builder. Both follow these rules:
 
 - Write only inside `explore/runs/<run>/`. Do not touch `vizzes/`, `questions/` or any other file of the repository, and do not commit.

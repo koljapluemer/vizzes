@@ -32,7 +32,7 @@ const last = run => run.final;
 const built = runs.filter(run => last(run));
 document.getElementById('summary').textContent = `${runs.length} runs, ${built.length} with a judged viz: ` +
   [3, 2, 1].map(score => `${built.filter(run => last(run).score === score).length} rated ${score}`).join(', ') +
-  '. Scores are the blind judges\', 1 to 3. Open a draft in the drafts viewer (mise run dev) to try it, review it and promote it.';
+  '. Scores are the blind judges\', 1 to 3; the ranks come from judges ordering mixed groups of six, and the two do not agree well. Open a draft in the drafts viewer (mise run dev) to try it, review it and promote it.';
 document.querySelector('main').innerHTML = [...runs].sort((a, b) => (last(b)?.score ?? 0) - (last(a)?.score ?? 0) || a.run.localeCompare(b.run)).map(run => {
   const brief = run.brief, final = last(run);
   const rated = (rounds, text, chosen) => rounds.map((ratings, n) => `<ul>${ratings.map(item =>
@@ -43,6 +43,7 @@ document.querySelector('main').innerHTML = [...runs].sort((a, b) => (last(b)?.sc
     <div>
       <h2>${chip(final?.score)}${escape(brief?.title ?? run.run)} <small>${escape(run.run)}${brief?.key ? ` · <a href="http://localhost:4321/drafts/#${escape(brief.key)}">draft</a>` : ''}</small></h2>
       <p class="insight">${escape(brief?.insight ?? '')}</p>
+      ${run.places.length ? `<p class="muted">Ranked against the site's vizzes and the other drafts: ${run.places.map(p => `place ${p.place} of ${p.of}`).join(', then ')}.</p>` : ''}
       ${brief?.why ? `<p class="muted">Why the agent chose it: ${escape(brief.why)}</p>` : ''}
       ${final ? `<p>${escape(final.reason)}<br><small>A viewer who was not told the insight took away: “${escape(final.guess?.insight)}”</small></p>` : ''}
       ${final?.faults?.length ? `<details><summary>Faults the judge still sees</summary><ul>${final.faults.map(fault => `<li>${escape(fault)}</li>`).join('')}</ul></details>` : ''}
