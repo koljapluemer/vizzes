@@ -54,7 +54,8 @@ function draw() {
   const value = viz => {
     if (sort.key === 'id') return viz.id;
     const [name, stage] = sort.key.split('/');
-    return score(Object.fromEntries(raters)[name], viz.id, stage) ?? 0;
+    const rating = Object.fromEntries(raters)[name][viz.id]?.[stage];
+    return rating?.order ?? rating?.score ?? 0;
   };
   const rows = [...vizzes].sort((a, b) => (value(a) > value(b) ? 1 : value(a) < value(b) ? -1 : a.id.localeCompare(b.id)) * (sort.down ? -1 : 1));
   document.querySelector('tbody').innerHTML = rows.map(viz => `<tr>

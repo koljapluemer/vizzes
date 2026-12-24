@@ -13,6 +13,7 @@
 //   node scripts/explore.mjs judge <run>     a blind viewer guesses the insight from the pictures, then a judge rates the viz
 //   node scripts/explore.mjs page            write explore/index.html
 //   node scripts/explore.mjs site [ids]      the site's own vizzes through the viz judges, for the page of `npm run judge`
+//   node scripts/explore.mjs rank            order the site's vizzes and the drafts against each other, in mixed groups of six
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -265,6 +266,92 @@ async function siteVizzes() {
   }));
 }
 
+/**
+ * Ranks the site's vizzes and the explore drafts against each other: groups of six, mixed, two
+ * pictures each; a judge orders each group; three rounds with new groups. A viz's place is its
+ * mean standing (1 = first of its group, 0 = last). Needs `site` to have run, for the pictures.
+ * Writes explore/rank.json, and judge/ratings/<model>-rank.json for the page of `npm run judge`.
+ */
+async function rank() {
+  const catalog = /** @type {any} */ ((await callTool('catalog', { kind: 'vizzes' }, context())).content[0]).text;
+  /** @type {{ id: string, kind: string, title: string, insight: string, pictures: string[] }[]} */
+  const items = [];
+  for (const line of catalog.split('\n')) {
+    const [head, title, insight] = line.split(' | ');
+    const id = head.replace(/^viz /, '').trim();
+    const pictures = [0, 1].map(n => new URL(`site-shots/${id}/${n}.png`, out).pathname).filter(file => existsSync(file));
+    if (pictures.length) items.push({ id, kind: 'site', title, insight, pictures });
+  }
+  const lines = await ledger();
+  for (const name of [...new Set(lines.map(line => line.run))]) {
+    const kept = lines.findLast(line => line.run === name && line.stage === 'attempt')?.files;
+    const vizzes = lines.filter(line => line.run === name && line.stage === 'viz');
+    const final = vizzes.findLast(viz => kept && viz.files === kept) ?? vizzes.at(-1);
+    if (!final) continue;
+    const pictures = [final.shot, final.shot.replace(/0\.png$/, '1.png')].filter(file => existsSync(file));
+    items.push({ id: name, kind: 'explore', title: final.title, insight: final.insight, pictures });
+  }
+  /** @type {Record<string, number[]>} */
+  const standings = Object.fromEntries(items.map(item => [item.id, []]));
+  /** @type {{ ids: string[], order: string[], best: string, worst: string }[]} */
+  const groups = [];
+  const letters = 'ABCDEFGH';
+  for (let round = 0; round < 3; round++) {
+    const shuffled = items.map(item => ({ item, key: Math.random() })).sort((a, b) => a.key - b.key).map(entry => entry.item);
+    const chunks = [];
+    for (let at = 0; at < shuffled.length; at += 6) chunks.push(shuffled.slice(at, at + 6));
+    if (chunks.length > 1 && /** @type {any[]} */ (chunks.at(-1)).length < 3) chunks.at(-2)?.push(...(chunks.pop() ?? []));
+    const queue = [...chunks];
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      for (let group = queue.shift(); group; group = queue.shift()) {
+        const cwd = await emptyFolder();
+        const blocks = [];
+        for (const [n, item] of group.entries()) {
+          const files = [];
+          for (const [m, picture] of item.pictures.entries()) {
+            const file = join(cwd, `${letters[n]}-${m + 1}.png`);
+            await writeFile(file, await readFile(picture));
+            files.push(file);
+          }
+          blocks.push(`${letters[n]}. ${item.title}\n   Meant to show: ${item.insight}\n   Pictures at two settings: ${files.join(', ')}`);
+        }
+        try {
+          const answer = await ask(`You compare visualizations for ${site}
+
+Read the pictures of these ${group.length} visualizations, then order them from best to worst. The better one is where a curious adult who does not know the subject would more surely see the insight for themselves, from the picture and from how it changes between the two settings. Do not reward a topic for being interesting, a picture for being elaborate or pretty, or text that states the insight; judge how well the picture itself carries it.
+
+${blocks.join('\n\n')}
+
+Give the order as letters, best first, each letter once, and one sentence each on why the best is best and the worst is worst.`,
+          { type: 'object', properties: { order: { type: 'array', items: { type: 'string' } }, best: { type: 'string' }, worst: { type: 'string' } }, required: ['order', 'best', 'worst'] }, cwd);
+          const order = answer.order.map((/** @type {string} */ letter) => group[letters.indexOf(letter.trim()[0])]?.id).filter(Boolean);
+          if (new Set(order).size !== group.length) throw new Error(`order ${answer.order} does not fit the group`);
+          order.forEach((/** @type {string} */ id, place) => standings[id].push(1 - place / (group.length - 1)));
+          groups.push({ ids: group.map(item => item.id), order, best: answer.best, worst: answer.worst });
+          process.stdout.write('.');
+        } catch (error) {
+          console.error(`\n✗ a group: ${/** @type {Error} */ (error).message}`);
+        }
+      }
+    }));
+  }
+  const mean = (/** @type {number[]} */ list) => list.reduce((a, b) => a + b, 0) / list.length;
+  const table = items.filter(item => standings[item.id].length).map(item => ({ id: item.id, kind: item.kind, title: item.title, mean: Number(mean(standings[item.id]).toFixed(3)), standings: standings[item.id].map(value => Number(value.toFixed(2))) }))
+    .sort((a, b) => b.mean - a.mean).map((row, n) => ({ place: n + 1, ...row }));
+  await writeFile(new URL('rank.json', out), JSON.stringify({ at: new Date().toISOString(), judge: model, table, groups }, null, 1));
+  const onSite = table.filter(row => row.kind === 'site');
+  /** @type {Record<string, any>} */
+  const ratings = {};
+  onSite.forEach((row, n) => {
+    const said = groups.filter(group => group.order[0] === row.id).map(group => `Best of a group: ${group.best}`)
+      .concat(groups.filter(group => group.order.at(-1) === row.id).map(group => `Worst of a group: ${group.worst}`));
+    ratings[row.id] = { viz: { score: n < onSite.length / 3 ? 3 : n < 2 * onSite.length / 3 ? 2 : 1, order: row.mean,
+      reason: `Place ${n + 1} of ${onSite.length} site vizzes (${row.place} of ${table.length} with the explore drafts); standings ${row.standings.join(', ')}. ${said.join(' ')}` } };
+  });
+  await writeFile(new URL(`judge/ratings/${model}-rank.json`, root), JSON.stringify(ratings, null, 2));
+  console.log(`\n${table.map(row => `${row.place}. ${row.mean.toFixed(2)} ${row.kind === 'explore' ? '*' : ' '} ${row.id} ${row.kind === 'explore' ? row.title : ''}`).join('\n')}`);
+}
+
 async function page() {
   const lines = await ledger();
   const runs = existsSync(new URL('runs/', out)) ? (await readdir(new URL('runs/', out))).sort() : [];
@@ -286,12 +373,12 @@ async function page() {
   console.log(`Page: ${new URL('index.html', out).pathname}`);
 }
 
-const commands = { topics, insights, new: start, write, shots: async () => console.log(JSON.stringify((await shots()).taken, null, 1)), judge, page, site: siteVizzes };
-if (!(command in commands) || (!['page', 'site'].includes(command) && !run)) {
+const commands = { topics, insights, new: start, write, shots: async () => console.log(JSON.stringify((await shots()).taken, null, 1)), judge, page, site: siteVizzes, rank };
+if (!(command in commands) || (!['page', 'site', 'rank'].includes(command) && !run)) {
   console.error('Usage: node scripts/explore.mjs topics|insights|new|write|shots|judge <run>, or page');
   process.exit(1);
 }
-await mkdir(['page', 'site'].includes(command) ? out : folder, { recursive: true });
+await mkdir(['page', 'site', 'rank'].includes(command) ? out : folder, { recursive: true });
 try {
   await commands[/** @type {keyof typeof commands} */ (command)]();
 } catch (error) {
