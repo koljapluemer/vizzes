@@ -326,7 +326,7 @@ Give the order as letters, best first, each letter once, and one sentence each o
           { type: 'object', properties: { order: { type: 'array', items: { type: 'string' } }, best: { type: 'string' }, worst: { type: 'string' } }, required: ['order', 'best', 'worst'] }, cwd);
           const order = answer.order.map((/** @type {string} */ letter) => group[letters.indexOf(letter.trim()[0])]?.id).filter(Boolean);
           if (new Set(order).size !== group.length) throw new Error(`order ${answer.order} does not fit the group`);
-          order.forEach((/** @type {string} */ id, place) => standings[id].push(1 - place / (group.length - 1)));
+          order.forEach((/** @type {string} */ id, /** @type {number} */ place) => standings[id].push(1 - place / (group.length - 1)));
           groups.push({ ids: group.map(item => item.id), order, best: answer.best, worst: answer.worst });
           process.stdout.write('.');
         } catch (error) {
